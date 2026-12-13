@@ -197,6 +197,7 @@
     ffmpegthumbnailer
     poppler
     imagemagick
+    ghostscript # PDF-to-image conversion for Snacks math previews
     texlive.combined.scheme-full
     btop
     bat
@@ -210,7 +211,6 @@
 
     transmission_4-qt
     vlc
-    wineWow64Packages.stable # Wine with 32-bit and 64-bit application support
 
     lua-language-server
     python314Packages.jupytext
@@ -274,9 +274,16 @@
     yt-dlp
   ];
 
+  # Keep the wrapper compatible with Neovim master's renamed desktop entry.
+  nixpkgs.overlays = [
+    (_final: _prev: {
+      wrapNeovim = inputs.nixpkgs-master.legacyPackages.${pkgs.stdenv.hostPlatform.system}.wrapNeovim;
+    })
+  ];
+
   programs.neovim = {
     enable = true;
-    package = inputs.nixpkgs-master.legacyPackages.${pkgs.stdenv.hostPlatform.system}.neovim;
+    package = inputs.nixpkgs-master.legacyPackages.${pkgs.stdenv.hostPlatform.system}.neovim-unwrapped;
     defaultEditor = true;
     vimAlias = true;
     viAlias = true;
@@ -284,6 +291,31 @@
 
   programs.zsh.enable = true;
   users.defaultUserShell = pkgs.zsh;
+
+  # Keep downloads for seven days, except Telegram downloads.
+  systemd.user.services.clean-downloads = {
+    description = "Remove downloads older than seven days (except Telegram Desktop)";
+    serviceConfig.Type = "oneshot";
+    script = ''
+      downloads="$HOME/Downloads"
+      [ -d "$downloads" ] || exit 0
+      ${pkgs.findutils}/bin/find "$downloads" -xdev -mindepth 1 \
+        -path "$downloads/Telegram Desktop" -prune -o \
+        \( -type f -o -type l \) -mmin +10080 -exec ${pkgs.coreutils}/bin/rm -- {} +
+      ${pkgs.findutils}/bin/find "$downloads" -xdev -depth -mindepth 1 \
+        ! -path "$downloads/Telegram Desktop" \
+        ! -path "$downloads/Telegram Desktop/*" \
+        -type d -empty -delete
+    '';
+  };
+  systemd.user.timers.clean-downloads = {
+    description = "Clean downloads daily";
+    wantedBy = ["timers.target"];
+    timerConfig = {
+      OnCalendar = "daily";
+      Persistent = true;
+    };
+  };
 
   # Some programs need SUID wrappers, can be configured further or are
   # started in user sessions.

@@ -13,7 +13,32 @@ vim.pack.add({
   "https://github.com/hkupty/iron.nvim",
   { src = "https://github.com/saghen/blink.cmp", version = vim.version.range("*") },
   "https://github.com/mg979/vim-visual-multi",
+  "https://github.com/MeanderingProgrammer/render-markdown.nvim",
+  "https://github.com/folke/snacks.nvim",
 })
+
+-- MARKDOWN PREVIEW
+vim.api.nvim_create_autocmd("FileType", {
+  pattern = "markdown",
+  callback = function()
+    vim.opt_local.wrap = true
+    vim.opt_local.linebreak = true
+  end,
+})
+require("snacks").setup({
+  image = {
+    enabled = true,
+    convert = {
+      magick = {
+        math = { "-density", 576, "{src}[{page}]", "-trim" },
+      },
+    },
+  },
+})
+require("render-markdown").setup({
+  latex = { enabled = false }, -- Snacks renders formulas as images.
+})
+vim.keymap.set("n", "<leader>tm", "<cmd>RenderMarkdown toggle<CR>", { desc = "Toggle Markdown rendering" })
 
 -- NAVIGATION/FZF-LUA
 local fzf = require("fzf-lua")
