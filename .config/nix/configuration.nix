@@ -42,7 +42,7 @@
   users.users.fvrn = {
     isNormalUser = true;
     description = "Boris Chernyshov";
-    extraGroups = ["networkmanager" "wheel" "dialout"];
+    extraGroups = ["networkmanager" "wheel" "dialout" "docker"];
   };
 
   time.timeZone = "Europe/Moscow";
@@ -149,6 +149,7 @@
   ];
 
   environment.variables = {
+    SUDO_ASKPASS = "/run/current-system/sw/bin/wmenu-askpass";
     MOZ_ENABLE_WAYLAND = "1"; # Enable Wayland for Firefox
     QT_QPA_PLATFORM = "wayland"; # Use Wayland for Qt apps
     GDK_BACKEND = "wayland,x11"; # Use Wayland for GTK apps, fallback to X11 if needed
@@ -162,28 +163,20 @@
 
   # List packages installed in system profile. To search, run:
   # $ nix search wget
-  sops.age.sshKeyPaths = ["/etc/ssh/ssh_host_ed25519_key"];
-  sops.age.keyFile = "/var/lib/sops-nix/key.txt";
-  sops.age.generateKey = true;
 
   services.journald.settings.Journal = {
     SystemMaxUse = "500M";
     MaxRetentionSec = "30day";
   };
 
-  systemd.tmpfiles.rules = [
-    "d /home/tunneller/.ssh 0700 tunneller tunneller -"
-  ];
+  systemd.coredump.settings.Coredump = {
+    Storage = "none";
+    ProcessSizeMax = 0;
+  };
 
   environment.systemPackages = with pkgs; [
     kitty
-    (pkgs.callPackage ./pkgs/dfzf.nix {})
-    (pkgs.callPackage ./pkgs/dfzf-search.nix {})
 
-    sops
-    ssh-to-age
-
-    autossh
     sshfs
     inputs.zen-browser.packages.${pkgs.stdenv.hostPlatform.system}.default
     lazygit
@@ -193,6 +186,7 @@
     zathura # pdf reader
 
     python3
+    python3Packages.ipython
     uv
     ungoogled-chromium
     pavucontrol
@@ -203,10 +197,12 @@
     ffmpegthumbnailer
     poppler
     imagemagick
+    texlive.combined.scheme-full
     btop
     bat
 
     nicotine-plus
+    spotify
     telegram-desktop
 
     gnumake
@@ -214,8 +210,10 @@
 
     transmission_4-qt
     vlc
+    wineWow64Packages.stable # Wine with 32-bit and 64-bit application support
 
     lua-language-server
+    python314Packages.jupytext
     ty # python type-checker and language server (rust, fast)
     ruff # python linter and formatter
     nil # nix lsp
@@ -229,13 +227,8 @@
     tree
     fzf
     gh
+    glab
 
-    # binary / file inspection
-    file # identify a file's type from its magic bytes
-    unixtools.xxd # hex dump, and -r to patch binaries back from hex
-    unixtools.hexdump # hexdump(1); complements coreutils' od
-    binwalk # find embedded files/filesystems inside firmware blobs
-    exiftool # read/strip metadata from media and documents
     poppler-utils # pdftotext/pdfinfo/pdftoppm: inspect and extract PDFs
     usbutils # lsusb: identify USB devices by vendor/product id
     ffmpeg # full CLI; ffmpegthumbnailer above only does thumbnails
@@ -248,6 +241,7 @@
     wl-clipboard # wl-copy and wl-paste for copy/paste from stdin / stdout
     gammastep
     wf-recorder
+    kooha # simple screen recorder with microphone and system audio
     wdisplays
     mako # notification system developed by swaywm maintainer
     (pkgs.writeShellScriptBin "sway-nvidia" ''
@@ -282,6 +276,7 @@
 
   programs.neovim = {
     enable = true;
+    package = inputs.nixpkgs-master.legacyPackages.${pkgs.stdenv.hostPlatform.system}.neovim;
     defaultEditor = true;
     vimAlias = true;
     viAlias = true;
@@ -310,22 +305,6 @@
       commands = [
         {
           command = "/run/current-system/sw/bin/nixos-rebuild";
-          options = ["NOPASSWD"];
-        }
-        {
-          command = "/run/current-system/sw/bin/systemctl start sing-box";
-          options = ["NOPASSWD"];
-        }
-        {
-          command = "/run/current-system/sw/bin/systemctl stop sing-box";
-          options = ["NOPASSWD"];
-        }
-        {
-          command = "/run/current-system/sw/bin/systemctl restart sing-box";
-          options = ["NOPASSWD"];
-        }
-        {
-          command = "/run/current-system/sw/bin/systemctl status sing-box";
           options = ["NOPASSWD"];
         }
       ];

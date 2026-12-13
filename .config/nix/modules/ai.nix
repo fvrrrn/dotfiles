@@ -1,12 +1,6 @@
-{
-  pkgs,
-  inputs,
-  ...
-}: {
+{pkgs, ...}: {
   environment.systemPackages = with pkgs; [
     opencode
-    codex
-    inputs.llm-agents.packages.${pkgs.stdenv.hostPlatform.system}.chatgpt
-    nodejs
+    opencode-desktop
   ];
 }
