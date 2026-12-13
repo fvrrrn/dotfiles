@@ -38,6 +38,8 @@ hide_edge_borders smart_no_gaps
 # Outputs are managed by way-displays (~/.config/way-displays/cfg.yaml), which
 # rearranges them on every hotplug and lid open/close. Do not set
 # `output ... disable/resolution` here — a sway reload would fight it.
+# Create the custom mode only for the Acer, regardless of its connector.
+output "Acer Technologies VG271U 0x3060B452" mode --custom 1920x1440@60Hz
 
 ### Idle configuration
 #
@@ -260,8 +262,11 @@ input * {
     repeat_delay 200
     repeat_rate 50
     xkb_layout us,ru
-    xkb_options grp:toggle
+    xkb_options ""
 }
+
+# Consume Right Alt in Sway so applications don't activate their Alt menus.
+bindcode --no-repeat 108 input type:keyboard xkb_switch_layout next
 
 input type:touchpad {
     tap disabled                                                                                                                                                 
