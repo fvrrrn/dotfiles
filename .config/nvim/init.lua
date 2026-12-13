@@ -95,12 +95,23 @@ require("conform").setup({
   notify_on_error = false,
   format_on_save = function(bufnr)
     local disable_filetypes = { c = true, cpp = true }
+    local filetype = vim.bo[bufnr].filetype
+    local kotlin = filetype == "kotlin" or filetype == "kotlin_script"
+    if kotlin then return end
     return {
       timeout_ms = 500,
-      lsp_fallback = not disable_filetypes[vim.bo[bufnr].filetype],
+      lsp_fallback = not disable_filetypes[filetype],
     }
   end,
+  format_after_save = function(bufnr)
+    local ft = vim.bo[bufnr].filetype
+    if ft == "kotlin" or ft == "kotlin_script" then
+      return { lsp_format = "never" }
+    end
+  end,
   formatters_by_ft = {
+    kotlin = { "ktlint" },
+    kotlin_script = { "ktlint" },
     python = { "ruff_format", "ruff_organize_imports" },
     lua = { "stylua" },
     nix = { "alejandra" },
@@ -115,6 +126,12 @@ require("conform").setup({
     typescript = { "biome-organize-imports", "biome" },
     tex = { "tex-fmt" },
     sql = { "sleek" },
+  },
+  formatters = {
+    ktlint = {
+      args = { "--format", "--stdin", "--log-level=none" },
+      cwd = function(_, ctx) return ctx.dirname end,
+    },
   },
 })
 
@@ -141,10 +158,9 @@ iron.setup({
         command = { "zsh" },
       },
       python = {
-        command = { "python3" },
+        command = { "ipython", "--no-autoindent" },
         format = common.bracketed_paste_python,
         block_dividers = { "# %%", "#%%" },
-        env = { PYTHON_BASIC_REPL = "1" },
       },
       sql = {
         command = function()
@@ -184,10 +200,75 @@ iron.setup({
   ignore_blank_lines = true,
 })
 
+-- Python cells can start at any indentation level.
+local function send_python_cell(move)
+  if vim.bo.filetype ~= "python" then
+    iron.send_code_block(move)
+    return
+  end
+
+  local lines = vim.api.nvim_buf_get_lines(0, 0, -1, false)
+  local cursor = vim.api.nvim_win_get_cursor(0)[1]
+  local function is_divider(line)
+    return line:match("^%s*#%s*%%%%") ~= nil
+  end
+
+  -- Select the nearest enclosing marker at the cursor's indentation.
+  -- Deeper markers belong to nested cells, not to the outer cell's bounds.
+  local scope_indent = vim.fn.indent(cursor)
+  local first = 1
+  for i = cursor, 1, -1 do
+    if is_divider(lines[i]) and vim.fn.indent(i) <= scope_indent then
+      scope_indent = vim.fn.indent(i)
+      first = i + 1
+      break
+    end
+  end
+
+  local next_cell = cursor + 1
+  while next_cell <= #lines do
+    if is_divider(lines[next_cell]) and vim.fn.indent(next_cell) <= scope_indent then
+      break
+    end
+    next_cell = next_cell + 1
+  end
+
+  -- Strip the shared whitespace prefix, keeping relative indentation.
+  local prefix
+  for i = first, next_cell - 1 do
+    if lines[i]:match("%S") then
+      local whitespace = lines[i]:match("^%s*")
+      prefix = prefix or whitespace
+      while whitespace:sub(1, #prefix) ~= prefix do
+        prefix = prefix:sub(1, -2)
+      end
+    end
+  end
+
+  if prefix then
+    local cell = {}
+    for i = first, next_cell - 1 do
+      cell[#cell + 1] = lines[i]:match("%S") and lines[i]:sub(#prefix + 1) or ""
+    end
+    iron.send("python", cell)
+  end
+
+  if move then
+    vim.api.nvim_win_set_cursor(0, { math.min(next_cell, #lines), 0 })
+  end
+end
+
+vim.keymap.set("n", "<leader>sb", function()
+  send_python_cell(false)
+end, { desc = "Send code cell" })
+vim.keymap.set("n", "<leader>sn", function()
+  send_python_cell(true)
+end, { desc = "Send code cell and move" })
+
 -- COMPLETION
 require("blink.cmp").setup({
   keymap = {
-    ["<CR>"] = { "accept", "fallback" },
+    ["<CR>"] = { "select_and_accept", "fallback" },
     ["<C-e>"] = { "hide", "fallback" },
     ["<C-j>"] = { "select_next", "fallback" },
     ["<C-k>"] = { "select_prev" },
@@ -329,6 +410,30 @@ vim.api.nvim_create_autocmd("FileType", {
 vim.opt.shell = "zsh"
 
 local capabilities = vim.lsp.protocol.make_client_capabilities()
+require("kotlin_virtual_documents").setup()
+vim.lsp.config("kotlin_lsp", {
+  cmd = { "intellij-server", "--stdio" },
+  filetypes = { "kotlin" },
+  root_markers = {
+    "settings.gradle",
+    "settings.gradle.kts",
+    "pom.xml",
+    "build.gradle",
+    "build.gradle.kts",
+    "workspace.json",
+    ".git",
+  },
+  capabilities = capabilities,
+})
+
+vim.api.nvim_create_autocmd("FileType", {
+  pattern = "kotlin",
+  callback = function()
+    vim.opt_local.tabstop = 4
+    vim.opt_local.shiftwidth = 4
+    vim.opt_local.softtabstop = 4
+  end,
+})
 
 vim.lsp.config("lua_ls", {
   cmd = { "lua-language-server" },
@@ -348,8 +453,21 @@ vim.lsp.config("lua_ls", {
   },
 })
 
+vim.lsp.config("ts_ls", {
+  cmd = { "typescript-language-server", "--stdio" },
+  filetypes = { "javascript", "javascriptreact", "typescript", "typescriptreact" },
+  root_markers = { "tsconfig.json", "jsconfig.json", "package.json", ".git" },
+  capabilities = capabilities,
+  on_attach = function(client)
+    -- Formatting is handled by Biome/Conform.
+    client.server_capabilities.documentFormattingProvider = false
+    client.server_capabilities.documentRangeFormattingProvider = false
+  end,
+})
+
 vim.lsp.config("biome", {
   cmd = { "biome", "lsp-proxy" },
+  root_markers = { "biome.json", "biome.jsonc", "package.json", ".git" },
   filetypes = {
     "astro",
     "css",
@@ -460,7 +578,7 @@ vim.api.nvim_create_autocmd("LspAttach", {
     vim.keymap.set("n", "gd", vim.lsp.buf.definition, opts)
     vim.keymap.set("n", "K", vim.lsp.buf.hover, opts)
     vim.keymap.set("n", "gi", vim.lsp.buf.implementation, opts)
-    vim.keymap.set("n", "<C-k>", vim.lsp.buf.signature_help, opts)
+    vim.keymap.set("n", "gK", vim.lsp.buf.signature_help, opts)
     vim.keymap.set("n", "m", function()
       vim.diagnostic.jump({ count = 1, float = true })
     end, opts)
@@ -477,12 +595,17 @@ vim.api.nvim_create_autocmd("LspAttach", {
     vim.keymap.set({ "n", "v" }, "<leader>ca", vim.lsp.buf.code_action, opts)
     vim.keymap.set("n", "gr", vim.lsp.buf.references, opts)
     vim.keymap.set("n", "<leader>f", function()
-      vim.lsp.buf.format({ async = true })
+      local filetype = vim.bo[ev.buf].filetype
+      if filetype == "kotlin" or filetype == "kotlin_script" then
+        require("conform").format({ bufnr = ev.buf, async = true, lsp_format = "never" })
+      else
+        vim.lsp.buf.format({ async = true })
+      end
     end, opts)
   end,
 })
 
-vim.lsp.enable({ "lua_ls", "ty", "ruff", "nil", "biome", "texlab", "taplo", "sqls" })
+vim.lsp.enable({ "lua_ls", "ty", "ruff", "nil", "biome", "ts_ls", "texlab", "taplo", "sqls", "kotlin_lsp" })
 
 -- TREESITTER
 require("nvim-treesitter").setup()
