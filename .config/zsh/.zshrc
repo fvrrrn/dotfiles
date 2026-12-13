@@ -21,6 +21,11 @@ autoload -U colors && colors
 autoload -U compinit && compinit -d "$XDG_CACHE_HOME/zsh/zcompdump"
 _comp_options+=(globdots)
 
+# fzf Ctrl-T: fd respects .gitignore, searches from the current directory,
+# and keeps .env files out of the list
+export FZF_CTRL_T_COMMAND='fd --type f --type d --hidden --follow --exclude .git --exclude .env --exclude ".env.*" --strip-cwd-prefix'
+export FZF_CTRL_T_OPTS='--scheme=path'
+
 
 # fzf-tab (must load after compinit)
 source "$XDG_DATA_HOME/zsh/plugins/fzf-tab/fzf-tab.plugin.zsh"
